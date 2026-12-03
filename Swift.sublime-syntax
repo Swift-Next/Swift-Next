@@ -82,9 +82,20 @@ variables:
     )
   file_scope_word: (?=\b(import|protocol|extension|operator|precedencegroup)\b)
 
-  identifier: '(?:`[{{identifier_head}}][{{identifier_character}}]*`|(?:(?:\b[A-Za-z_])|[{{non_ascii_identifier_head}}])[{{identifier_character}}]*(?![{{identifier_character}}]))'
+  raw_identifier: '`[^`\r\n]+`'
+  identifier: '(?:{{raw_identifier}}|(?:(?:\b[A-Za-z_])|[{{non_ascii_identifier_head}}])[{{identifier_character}}]*(?![{{identifier_character}}]))'
   non_reserved_identifier: (?:(?!{{reserved_word}}){{identifier}})
   identifier_lookahead: (?=\s+?{{identifier}})
+  keyword_member_name: |-
+    (?x:
+        actor | associatedtype | async | case | class | convenience | default
+      | deinit | distributed | dynamic | enum | extension | fileprivate | final
+      | func | get | guard | if | import | indirect | infix | internal | isolated
+      | lazy | let | mutating | nonisolated | nonmutating | open | operator
+      | override | postfix | precedencegroup | prefix | private | protocol
+      | public | repeat | required | set | static | struct | subscript | switch
+      | typealias | unowned | var | weak | willSet | didSet
+    )
 
   operator: '[{{operator_head}}](?!/)(?:([{{operator_character}}])|([.]))*'
   dot_operator: (?![{{operator_character}}])[.][.{{operator_character}}]+
@@ -147,6 +158,7 @@ contexts:
     - include: statements-scope-block
     - include: statements-scope-parameter
     - include: statements-scope-any
+    - include: trailing-closure-call
 
   statements-scope-file:
     - include: declaration-macro
@@ -182,6 +194,7 @@ contexts:
     - include: modifier-for-parameter
 
   statements-scope-any:
+    - include: member-keyword
     - include: modern-modifiers
     - include: modern-operators
     - include: types
@@ -216,7 +229,6 @@ contexts:
     - include: attribute-custom
     # Support
     - include: escaped-identifier
-    - include: member-keyword
     - include: underscored-keyword
     - include: identifier-support
     - include: function-call
@@ -359,6 +371,10 @@ contexts:
   punctuations:
     - match: '::'
       scope: punctuation.accessor.module.swift
+    - match: '(\.)([0-9]+)(?![{{identifier_character}}])'
+      captures:
+        1: punctuation.accessor.dot.swift
+        2: meta.number.integer.decimal.swift constant.numeric.value.swift
     - match: \.{{operator_negative_lookahead}}
       scope: punctuation.accessor.dot.swift
     - match: ','
@@ -628,6 +644,11 @@ contexts:
   ### [ Operators ] #####################################################################
 
   operator-builtins:
+    - match: '\s(\?\?){{operator_negative_lookahead}}'
+      captures:
+        1: keyword.operator.nil-coalescing.swift
+      push: bare-regex-start
+
     # swift/stdlib/public/core/Policy.swift
     - match: |-
         (?x:
@@ -655,8 +676,6 @@ contexts:
             | (==|!=|<(?!<)=?|>(?!>)=?)
             # Range Expressions
             | (\.\.[.<])
-            # Nil-Coalescing
-            | \s(\?\?)
           )
           {{operator_negative_lookahead}}
         )
@@ -674,7 +693,6 @@ contexts:
         11: keyword.operator.identity.swift
         12: keyword.operator.comparison.swift
         13: keyword.operator.range.swift
-        14: keyword.operator.nil-coalescing.swift
 
     # Unary
     - match: ([+\-])(?=\.?{{identifier}})
@@ -702,7 +720,7 @@ contexts:
         2: keyword.operator.implicitly-unwrapped-optional.swift
 
     # Assignment
-    - match: =
+    - match: '={{operator_negative_lookahead}}'
       scope: keyword.operator.assignment.swift
 
   operator-sigils:
@@ -728,9 +746,11 @@ contexts:
       captures:
         0: variable.function.custom-operator.swift
         2: invalid.illegal.dot-not-allowed.swift
+      push: bare-regex-start
     # dot-operator
     - match: '{{dot_operator}}'
       scope: variable.function.custom-dot-operator.swift
+      push: bare-regex-start
 
   ### [ Variables ] #####################################################################
 
@@ -857,23 +877,7 @@ contexts:
         - include: punctuations
         - match: \{
           scope: punctuation.section.block.begin.swift
-          set:
-            - meta_scope: meta.block.swift meta.switch.swift
-            - match: \}
-              scope: punctuation.section.block.end.swift
-              pop: 1
-            - match: \b(?:(case)|(default))\b
-              captures:
-                1: keyword.control.conditional.case.swift
-                2: keyword.control.conditional.default.swift
-              push:
-                - switch-case-pattern
-                - bare-regex-start
-            - include: generic-call
-            - include: escaped-identifier
-            - include: statements-scope-block
-            - include: statements-scope-any
-            - include: identifier-consumer
+          set: switch-body
 
     - match: (?:{{identifier}}\s*(:)\s*)?\b(switch)\b
       captures:
@@ -888,6 +892,10 @@ contexts:
         4: punctuation.separator.swift
 
     # control-transfer-statement
+    - match: '\b(return)\s+(get|set|willSet|didSet)\b(?!\s*(?:\??\(|\{))'
+      captures:
+        1: keyword.control.flow.return.swift
+        2: variable.other.swift
     - match: \b(?:(break)|(continue)|(fallthrough)|(return)|(throw))\b
       captures:
         1: keyword.control.flow.break.swift
@@ -908,6 +916,37 @@ contexts:
         2: keyword.control.flow.do.swift
     - match: \bcatch\b
       scope: keyword.control.exception.catch.swift
+
+  switch-body:
+    - meta_scope: meta.block.swift meta.switch.swift
+    - match: \}
+      scope: punctuation.section.block.end.swift
+      pop: 1
+    - include: switch-body-content
+
+  switch-body-content:
+    - match: \b(?:(case)|(default))\b
+      captures:
+        1: keyword.control.conditional.case.swift
+        2: keyword.control.conditional.default.swift
+      push: [switch-case-pattern, bare-regex-start]
+    - match: (#)(if)\b
+      captures:
+        1: punctuation.definition.preprocessor.swift
+        2: keyword.control.preprocessor.conditional.if.swift
+      push: [switch-conditional-compilation, compiler-directive-clause-content]
+    - include: generic-call
+    - include: escaped-identifier
+    - include: statements-scope-block
+    - include: statements-scope-any
+    - include: identifier-consumer
+
+  switch-conditional-compilation:
+    - meta_scope: meta.preprocessor.swift
+    - match: '(?=\})'
+      pop: 1
+    - include: compiler-directive-clause-endings
+    - include: switch-body-content
 
   # Keywords used in declarations
   keyword-declarations:
@@ -974,23 +1013,23 @@ contexts:
   ### [ Modifiers ] #####################################################################
 
   modifier-class:
+    - match: '\bclass\b(?=(?:[\t ]|/\*(?:[^*\n]|\*(?!/))*\*/)+(?:var|func|subscript|override)\b)'
+      scope: storage.modifier.class.swift
     - match: |-
         (?x:
           \b(?:
-            (?:(class)(?=\s+(?:var|func)\b))
-          | (convenience) | (dynamic)  | (final)
+            (convenience) | (dynamic)  | (final)
           | (optional)    | (override) | (required)
           )\b
           (?=\s|$)
         )
       captures:
-        1: storage.modifier.class.swift
-        2: storage.modifier.convenience.swift
-        3: storage.modifier.dynamic.swift
-        4: storage.modifier.final.swift
-        5: storage.modifier.optional.swift
-        6: storage.modifier.override.swift # also for protocol
-        7: storage.modifier.required.swift
+        1: storage.modifier.convenience.swift
+        2: storage.modifier.dynamic.swift
+        3: storage.modifier.final.swift
+        4: storage.modifier.optional.swift
+        5: storage.modifier.override.swift # also for protocol
+        6: storage.modifier.required.swift
 
   modifier-storage:
     - match: (?:\b(lazy)\b|\b(static)\b)(?=\s|$)
@@ -999,7 +1038,7 @@ contexts:
         2: storage.modifier.static.swift
 
   modifier-access-level:
-    - match: '\b(package)(\()(set)(\))(?=\s)'
+    - match: '\b(package)\s*(\()\s*(set)\s*(\))(?=\s|$)'
       captures:
         1: storage.modifier.access-level.package.swift
         2: punctuation.section.parens.begin.swift
@@ -1145,7 +1184,7 @@ contexts:
     - match: \b(case)\b
       captures:
         1: keyword.control.conditional.case.swift
-      push: condition-case-pattern
+      push: [condition-case-pattern, bare-regex-start]
     - match: \b(let)\b(?!\s*:)
       captures:
         1: keyword.declaration.let.swift
@@ -1492,11 +1531,29 @@ contexts:
         - match: '\]'
           scope: punctuation.section.brackets.end.swift
           pop: 1
+        - include: next-declaration-pop
         - match: ':(?!:)'
           scope: punctuation.separator.key-value.swift
         - include: type-elements
         - include: file-scope-word-pop
         - include: identifier-consumer
+
+  type-alias-leading:
+    - match: '(?=\S)'
+      set: type-context-line
+
+  next-declaration-pop:
+    # Contextual words such as actor can be types. Require a declaration head.
+    - match: |-
+        (?x:
+          (?=^[ \t]*\b(?:
+              (?:actor|class|enum|extension|import|macro|precedencegroup|protocol|struct|typealias)\b[ \t]+{{identifier}}
+            | (?:func|operator)\b[ \t]+(?:{{identifier}}|{{operator}}|{{dot_operator}})
+            | (?:let|var)\b[ \t]+(?:{{identifier}}|\()
+            | subscript\b[ \t]*[<(]
+          ))
+        )
+      pop: 1
 
   type-context-line:
     - match: '(->)\s*\n'
@@ -1708,6 +1765,7 @@ contexts:
         - include: statements-scope-type-declaration
         - include: statements-scope-block
         - include: statements-scope-any
+        - include: trailing-closure-call
         - include: else-pop
     - include: immediately-pop
     # - include: else-pop
@@ -1741,6 +1799,7 @@ contexts:
     - include: access-level-pop
     - include: statements-scope-block
     - include: statements-scope-any
+    - include: trailing-closure-call
     - include: file-scope-word-pop
     - include: identifier-consumer
     - include: else-pop
@@ -1835,7 +1894,7 @@ contexts:
       scope: keyword.control.import.swift
       push:
         - meta_scope: meta.import.swift
-        - match: $
+        - match: '(?=;|$)'
           pop: 1
         - match: |-
             (?x:
@@ -1856,7 +1915,7 @@ contexts:
         - match: \.
           scope: punctuation.accessor.dot.swift
           push:
-            - match: $
+            - match: '(?=;|$)'
               pop: 1
             - include: identifier-support
         - match: '{{identifier}}'
@@ -1882,18 +1941,7 @@ contexts:
       scope: punctuation.separator.continuation.swift
     - match: '{{non_reserved_identifier}}'
       scope: meta.entity.name.let.swift variable.other.constant.swift
-    # For value-binding
-    - match: \(\s*({{identifier}})
-      captures:
-        1: meta.entity.name.let.swift variable.other.constant.swift
-      push:
-        - match: '\)'
-          pop: 1
-        - match: ','
-          scope: punctuation.separator.continuation.swift
-        - match: ({{identifier}})
-          captures:
-            1: meta.entity.name.let.swift variable.other.constant.swift
+    - include: tuple-let-binding
     - include: reserved-word-pop
     - include: else-pop
 
@@ -1926,6 +1974,7 @@ contexts:
       pop: 1
     - include: escaped-identifier
     - include: statements-scope-any
+    - include: trailing-closure-call
     - include: identifier-consumer
 
   declaration-variable:
@@ -1948,20 +1997,45 @@ contexts:
       scope: punctuation.separator.continuation.swift
     - match: '{{non_reserved_identifier}}'
       scope: meta.entity.name.var.swift variable.other.swift
-    # For value-binding
-    - match: \(\s*({{identifier}})
-      captures:
-        1: meta.entity.name.var.swift variable.other.swift
-      push:
-        - match: '\)'
-          pop: 1
-        - match: ','
-          scope: punctuation.separator.continuation.swift
-        - match: ({{identifier}})
-          captures:
-            1: meta.entity.name.var.swift variable.other.swift
+    - include: tuple-var-binding
     - include: reserved-word-pop
     - include: else-pop
+
+  tuple-let-binding:
+    - match: '\('
+      scope: punctuation.section.parens.begin.swift
+      push:
+        - meta_scope: meta.parens.swift
+        - include: tuple-let-binding
+        - include: tuple-binding-contents
+        - match: '{{non_reserved_identifier}}'
+          scope: meta.entity.name.let.swift variable.other.constant.swift
+
+  tuple-var-binding:
+    - match: '\('
+      scope: punctuation.section.parens.begin.swift
+      push:
+        - meta_scope: meta.parens.swift
+        - include: tuple-var-binding
+        - include: tuple-binding-contents
+        - match: '{{non_reserved_identifier}}'
+          scope: meta.entity.name.var.swift variable.other.swift
+
+  tuple-binding-contents:
+    - match: '\)'
+      scope: punctuation.section.parens.end.swift
+      pop: 1
+    - match: '(?=[=;{}])'
+      pop: 1
+    - include: next-declaration-pop
+    - match: '({{identifier}})\s*(:)(?!:)'
+      captures:
+        1: variable.other.member.swift
+        2: punctuation.separator.annotation.swift
+    - match: '\b_\b'
+      scope: variable.language.wildcard-expression.swift
+    - match: ','
+      scope: punctuation.separator.continuation.swift
 
   declaration-variable-type:
     - match: ':(?!:)'
@@ -1992,6 +2066,7 @@ contexts:
       pop: 1
     - include: escaped-identifier
     - include: statements-scope-any
+    - include: variable-initializer-trailing-closure
     - include: identifier-consumer
 
   declaration-typealias:
@@ -2001,7 +2076,7 @@ contexts:
         - meta_scope: meta.typealias.swift
         - match: '='
           scope: keyword.operator.assignment.swift
-          set: type-context-line
+          set: type-alias-leading
         - match: ({{non_reserved_identifier}})
           scope: keyword.symbol-list.swift entity.name.typealias.swift
         - include: generic-parameter-clause-declaration
@@ -2166,12 +2241,6 @@ contexts:
     - include: else-pop
 
   declaration-init-deinit:
-    - match: (?:(\.)\b(init)\b)
-      captures:
-        1: punctuation.accessor.dot.swift
-        2: variable.function.init.swift
-
-    # Prevent '_ = .init()' to be listed in Goto Symbol
     - match: (?:\b(init)\b(?:(\?)|(\!))?)
       captures:
         1: keyword.declaration.init.swift
@@ -2741,6 +2810,7 @@ contexts:
     - match: \)
       pop: 1
       scope: punctuation.section.parens.end.swift
+    - include: next-declaration-pop
 
     # platform-name
     - match: |-
@@ -2809,6 +2879,9 @@ contexts:
         - statements
         - compiler-directive-clause-content
 
+    - include: compiler-directive-clause-endings
+
+  compiler-directive-clause-endings:
     - match: (#)(?:(else)|(elseif))\b
       captures:
         1: punctuation.definition.preprocessor.swift
@@ -2966,22 +3039,43 @@ contexts:
 
   function-call:
     # function-call-expression
-    - match: ({{identifier}})\s*?(?=\??[(\[])
+    - match: ({{identifier}})\s*?(?=\??\()
       captures:
         1: variable.function.swift
       push: parameter-list-pop
 
-    # function-call-expression + trailing-closures
-    # - match: |-
-    #     (?x:
-    #       # Weak speculation that it's a if-clause if "is" prefixed.
-    #       (?!is)({{identifier}})
-    #       \s*
-    #       (?!.*?=.*?[(\[]) # Assignment op. cannot precede the paren
-    #       (?={)
-    #     )
-    #   captures:
-    #     1: variable.function.swift
+  trailing-closure-call:
+    # Keep this out of condition and type contexts, where a brace can end the expression.
+    - match: '{{non_reserved_identifier}}(?=\s*\{)'
+      scope: variable.function.swift
+
+  variable-initializer-trailing-closure:
+    # Only a mutable property initializer can be followed by an observer block.
+    - match: '(?={{non_reserved_identifier}}[ \t]*\{)'
+      branch_point: swift-variable-initializer-brace
+      branch: [variable-trailing-closure-name, variable-observer-value]
+
+  variable-trailing-closure-name:
+    - match: '{{non_reserved_identifier}}'
+      scope: variable.function.swift
+      set:
+        - match: '\{'
+          scope: punctuation.section.block.begin.swift
+          set: variable-trailing-closure-body
+
+  variable-trailing-closure-body:
+    - meta_scope: meta.block.swift
+    - match: '(?=\b(?:didSet|willSet|init)\b|@_accessorBlock\b)'
+      fail: swift-variable-initializer-brace
+    - include: compiler-availability
+    - include: attribute-builtins
+    - include: attribute-custom
+    - match: '(?=\S)'
+      set: [inner-code-block-content, bare-regex-start]
+
+  variable-observer-value:
+    - match: '{{non_reserved_identifier}}'
+      pop: 1
 
   underscored-keyword:
     - match: |-
@@ -3024,14 +3118,24 @@ contexts:
       scope: support.other.swift
 
   escaped-identifier:
-    - match: '(`[{{identifier_head}}][{{identifier_character}}]*`)(?=\s*\??[(\[])'
+    - match: '({{raw_identifier}})(?=\s*\??\()'
       captures:
         1: variable.function.swift
       push: parameter-list-pop
-    - match: '`[{{identifier_head}}][{{identifier_character}}]*`'
+    - match: '{{raw_identifier}}'
 
   member-keyword:
-    - match: '(\.)\b(?!Type\b|Protocol\b|self\b|init\b)(actor|associatedtype|async|class|convenience|deinit|distributed|dynamic|enum|extension|fileprivate|final|func|import|indirect|infix|internal|isolated|lazy|let|mutating|nonisolated|nonmutating|open|operator|override|postfix|precedencegroup|prefix|private|protocol|public|required|static|struct|subscript|typealias|unowned|var|weak|guard|if|switch|case|default)\b(?!\s*\()'
+    # Member use of init must never become a declaration or a symbol definition.
+    - match: '(\.)(init)\b'
+      captures:
+        1: punctuation.accessor.dot.swift
+        2: variable.function.init.swift
+    - match: '(\.)(\b{{keyword_member_name}}\b)(?=\s*\??\()'
+      captures:
+        1: punctuation.accessor.dot.swift
+        2: variable.function.swift
+      push: parameter-list-pop
+    - match: '(\.)(\b{{keyword_member_name}}\b)'
       captures:
         1: punctuation.accessor.dot.swift
         2: variable.other.member.swift
