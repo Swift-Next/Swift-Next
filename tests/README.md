@@ -51,6 +51,17 @@ extension. Upstream paths refer to the pinned parser corpora above.
 | `statement_boundaries` | Semicolon after an import, conditional compilation inside a switch, and nested labeled statements. | Swift formal grammar, import declarations, compiler control, and labeled statements |
 | `binding_names` | Nested tuple bindings and backticked names, including text that would otherwise start a comment. | Swift formal grammar, patterns and lexical structure; pinned SwiftSyntax raw identifier parsing |
 | `recovery_array_type`, `recovery_availability` | Missing array bracket or availability parenthesis, followed by valid declarations that Xcode recognizes in its recovery parse. | SwiftSyntax 6.4.3 diagnostics and Xcode Swift 6.4.2 recovery tree |
+| `condition_lists` | Mixed `guard` and `if` condition lists, optional and mutable bindings, associated-value labels, wildcard, comparison and open-ended switch pattern. | Swift formal grammar, conditions and patterns |
+| `catch_items` | Catch binding and guard, comma-separated alternatives, catch-all, and `@unknown default` in a switch. | Swift formal grammar, catch and switch statements |
+| `closure_signature` | Attributed capture list, typed closure parameter, async and typed throws, arrow and body boundary, and a result-builder call. | Swift formal grammar, closures, types, and attributes |
+| `postfix_directives` | Conditional-compilation branches in a postfix member chain, including scope exit at the following member. | Swift formal grammar, postfix expressions and compiler control |
+| `method_symbols` | Ordinary and generic method references with labels, no false symbols at use sites, and indexed protocol, actor, subscript, extension, typealias, and enum declarations. | Swift formal grammar, explicit member expressions and declarations; Swift package symbol preferences |
+| `import_kinds` | All seven explicit import kinds in addition to the `struct` form covered elsewhere. | Swift formal grammar, import declarations |
+| `interface_declarations` | Emitted `.swiftinterface` declarations without bodies, adjacent attributes, generic names, subscript, and qualified `Swift::Int`. | Xcode Swift 6.4.2, library evolution enabled |
+| `force_forms_and_ranges` | Effectful protocol getter, `init!`, `as!`, `try!`, and left- and right-open range operators. | Swift formal grammar, declarations, expressions, and operators |
+| `lexical_and_operators` | A Unicode postfix operator and a decomposed identifier with a combining mark. | Swift formal grammar, lexical structure |
+| `versioned_declarations` | `::` in a scoped import and in type and function references, `@diagnose` warning and error, enum-case attribute, and negative value-generic arguments and requirements. | Swift formal grammar, declarations and generics; SE-0491 and SE-0522 |
+| `recovery_call`, `recovery_case`, `recovery_method` | The next function stays a declaration and indexed symbol after an unclosed call, a missing switch-case colon, or a missing method parameter delimiter. | SwiftSyntax 6.4.3 diagnostics and Xcode Swift 6.4.2 recovery tree |
 | `recovery` | Unterminated plain and raw strings, invalid escapes, same-line multiline delimiters, bad radix digits, and missing parameter commas and generic angles. Subsequent declarations check recovery at each boundary. | SwiftSyntax `DeclarationTests.swift`, `LexerTests.swift`, `translated/StringLiteralEofTests.swift`, `translated/RecoveryTests.swift` |
 
 The latest cases correspond to [SE-0491](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0491-module-selectors.md),
@@ -165,3 +176,30 @@ The valid audit fixtures pass the pinned SwiftSyntax parser and the same Swift
 diagnose a missing delimiter, with Swift 6.4.2 still recognizing the declarations
 under test. Recovery after an unclosed typed `throws(` remains outside this
 contract because the compiler also fails to recover the following declarations.
+
+### Additional grammar coverage
+
+The coverage follow-up adds 184 assertions across 13 fixtures while preserving
+the earlier 657. The valid Swift witnesses are checked with SwiftSyntax
+6.4.3 and Swift 6.4.2 in Swift 6 mode. The three recovery witnesses
+intentionally diagnose an error. The compiler recovery tree still records each
+following function as a declaration.
+
+The interface fixture comes from a module interface emitted by Apple Swift
+6.4.2 with library evolution enabled. Removing the syntax-test comments and
+fixture indentation reconstructs the emitted interface for
+`-typecheck-module-from-interface`. Explicit fixture headers bypass automatic
+syntax assignment by extension or first line. A shebang requires the first
+source line, so the Unicode witness tests the operator and identifier separately
+from that assignment check.
+
+The Sublime Text 4214 headless runner on Linux x86_64 reports six failures on
+the grammar from `1cb1416`. All 657 original assertions and 178 of 184 new
+assertions pass, including all 21 for the emitted interface. The remaining
+expectations in `versioned_declarations` capture these gaps:
+
+- `import struct Foundation::Date` needs the module accessor scope on `::`
+  and a distinct scope for the imported type `Date` (two assertions).
+- `Swift::max` used as a value needs a function reference scope (one assertion).
+- `Signed<-1>` needs generic delimiters and generic context on the number
+  (three assertions).

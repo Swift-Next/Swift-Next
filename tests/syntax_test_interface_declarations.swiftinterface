@@ -1,0 +1,43 @@
+// SYNTAX TEST "Packages/Swift Next/Swift.sublime-syntax"
+
+  // swift-interface-format-version: 1.0
+  // swift-compiler-version: Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
+  // swift-module-flags: -target arm64-apple-macosx27.2.0 -enable-objc-interop -enable-library-evolution -language-mode 6 -module-name CoverageSample -package-name Fixture
+  // swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=off -interface-compiler-version 6.4.2
+  import Swift
+  import _Concurrency
+  import _StringProcessing
+  import _SwiftConcurrencyShims
+  @frozen public struct Sample<T> {
+// ^^^^^^ meta.annotation.identifier - invalid
+//                      ^^^^^^ entity.name.struct - meta.import - invalid
+//                             ^ variable.parameter.type - invalid
+    public let value: T
+//             ^^^^^ variable.other.constant - invalid
+    public init(_ value: T)
+//         ^^^^ keyword.declaration.init - invalid
+//                ^^^^^ variable.other.local-parameter-name - invalid
+    @inlinable public func identity<U>(_ u: U) -> U { u }
+//   ^^^^^^^^^ meta.annotation.identifier - meta.init - meta.function.parameters - invalid
+//                         ^^^^^^^^ entity.name.function - meta.init - invalid
+  }
+  public protocol Source<Element> {
+//                ^^^^^^ entity.name.protocol - meta.struct - invalid
+//                       ^^^^^^^ variable.parameter.type - invalid
+    associatedtype Element
+    subscript(index: Swift::Int) -> Self.Element { get }
+//  ^^^^^^^^^ keyword.declaration.subscript - invalid
+//                   ^^^^^ support.module - invalid
+//                        ^^ punctuation.accessor.module - invalid
+//                          ^^^ support.type.struct.standard-library - invalid
+//                                                 ^^^ keyword.declaration.get - invalid
+  }
+  @usableFromInline
+// ^^^^^^^^^^^^^^^^ meta.annotation.identifier - invalid
+  internal func helper() -> Swift::Int
+//^^^^^^^^ storage.modifier.access-level.internal - meta.annotation - invalid
+//              ^^^^^^ entity.name.function - invalid
+//                               ^^ punctuation.accessor.module - invalid
+  @inlinable public func wrapper() -> Swift::Int { helper() }
+//                       ^^^^^^^ entity.name.function - invalid
+//                                                 ^^^^^^ variable.function - entity.name.function - invalid
