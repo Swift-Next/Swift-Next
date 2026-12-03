@@ -116,6 +116,28 @@ variables:
   generic_clause_chars_call_site: '{{generic_clause_chars}}\?\!\(\)\[\]-'
   generic_call_atom: '(?:[{{identifier_character}}\s\.,:\(\)\[\]\?~@`]|&(?!&)|!(?!=)|-(?=>)|<(?![<=])|>(?!=))'
   generic_call_post: '(?:\s*(?:[!?.,(){=:\];>+\-*/%^&|~<]|&&|\|\||\?\?|->|\b(?:where|else|in|as|is)\b|$))'
+  signed_generic_integer: |-
+    (?x:
+      - {{inline_space}}*
+      (?:0b[01][01_]*|0o[0-7][0-7_]*|0x[0-9a-fA-F][0-9a-fA-F_]*|[0-9][0-9_]*)
+      (?={{inline_space}}*[,>])
+    )
+  # A signed value must begin an argument, including inside a nested clause.
+  signed_generic_type_arguments: |-
+    (?x:
+      (?:{{generic_call_atom}}*[<,])? {{inline_space}}* {{signed_generic_integer}}
+      (?:[<,]{{inline_space}}*{{signed_generic_integer}}|{{generic_call_atom}})*
+    )
+  # An adjacent '<-' can be a custom operator in expressions.
+  signed_generic_expression_separator: '(?:<{{inline_space}}+|,{{inline_space}}*)'
+  signed_generic_expression_arguments: |-
+    (?x:
+      (?:{{inline_space}}+|{{generic_call_atom}}*{{signed_generic_expression_separator}})
+      {{signed_generic_integer}}
+      (?:{{signed_generic_expression_separator}}{{signed_generic_integer}}|{{generic_call_atom}})*
+    )
+  # Restrict new expression matches to specialization-disambiguating tokens.
+  signed_generic_expression_post: '(?:{{inline_space}}*(?:[(){}\[\],;]|[.&]{{operator_negative_lookahead}}|[!?](?![{{operator_character}}])|:(?!:)|$))'
 
 #
 # Aside from contexts in Prototypes, a few contexts have a variant with '-pop' suffix:
@@ -195,6 +217,7 @@ contexts:
 
   statements-scope-any:
     - include: member-keyword
+    - include: qualified-standard-library-function
     - include: modern-modifiers
     - include: modern-operators
     - include: types
@@ -1912,6 +1935,7 @@ contexts:
             6: keyword.declaration.let.swift
             7: keyword.declaration.var.swift
             8: keyword.declaration.function.swift
+          push: scoped-import-module
         - match: \.
           scope: punctuation.accessor.dot.swift
           push:
@@ -1920,6 +1944,28 @@ contexts:
             - include: identifier-support
         - match: '{{identifier}}'
           scope: support.module.swift
+
+  scoped-import-module:
+    # Only a kinded import accepts the two-component module-selector path.
+    - match: '{{identifier}}'
+      scope: support.module.swift
+      set: scoped-import-separator
+    - match: '(?=\S|$)'
+      pop: 1
+
+  scoped-import-separator:
+    - match: '::'
+      scope: punctuation.accessor.module.swift
+      set: scoped-import-member
+    - match: '(?=\S|$)'
+      pop: 1
+
+  scoped-import-member:
+    - match: '{{identifier}}|{{operator}}|{{dot_operator}}'
+      scope: support.other.swift
+      pop: 1
+    - match: '(?=\S|$)'
+      pop: 1
 
   declaration-constant:
     - match: \b(let)\b(?!\s*:)
@@ -2568,9 +2614,10 @@ contexts:
           (?=
             {{non_reserved_identifier}}
             <
-            {{generic_call_atom}}+
-            >(?!=)
-            {{generic_call_post}}
+            (?:
+              {{generic_call_atom}}+ >(?!=) {{generic_call_post}}
+            | {{signed_generic_expression_arguments}} > {{signed_generic_expression_post}}
+            )
           )
         | (?=
             (?:[A-Z]|_+[A-Z])[{{identifier_character}}]*
@@ -2595,7 +2642,7 @@ contexts:
           (?=
             {{non_reserved_identifier}}
             <
-            {{generic_call_atom}}+
+            (?:{{generic_call_atom}}+|{{signed_generic_type_arguments}})
             >(?!=)
             {{generic_call_post}}
           )
@@ -2653,6 +2700,8 @@ contexts:
         2: keyword.operator.implicitly-unwrapped-optional.swift
     - include: type-parens
     - include: type-brackets
+    - match: '-(?={{inline_space}}*[0-9])'
+      scope: keyword.operator.arithmetic.swift
     - include: integer-literal
     - include: escaped-identifier
     - include: identifier-support
@@ -3036,6 +3085,31 @@ contexts:
           - include: else-pop
 
   ### [ Supports ] ######################################################################
+
+  qualified-standard-library-function:
+    # A selector after a dot qualifies a member, such as Int.Swift::max.
+    - match: '(\.)(Swift)(?={{inline_space}}*(?:::|/\*))'
+      captures:
+        1: punctuation.accessor.dot.swift
+        2: support.module.system.swift
+    - match: '\bSwift(?={{inline_space}}*(?:::|/\*))'
+      scope: support.module.system.swift
+      push:
+        - match: '::'
+          scope: punctuation.accessor.module.swift
+          set:
+            - match: |-
+                (?x:
+                  (?:abs|assert|assertionFailure|debugPrint|dump|fatalError|max|min|numericCast
+                    |precondition|preconditionFailure|print|repeatElement|stride|swap|zip)
+                  (?![{{identifier_character}}]|`)
+                )
+              scope: support.function.standard-library.swift
+              pop: 1
+            - match: '(?=\S|$)'
+              pop: 1
+        - match: '(?=\S|$)'
+          pop: 1
 
   function-call:
     # function-call-expression
