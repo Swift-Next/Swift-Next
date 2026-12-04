@@ -40,3 +40,15 @@
   enum Switch { case off, on }
 //     ^^^^^^ entity.name.enum - invalid
 //     @@@@@@ global-definition
+
+  struct Cache {
+      static let answer: Int = {
+//               @@@@@@ local-definition
+          let scratchValue = 21
+//            ^^^^^^^^^^^^ meta.block variable.other.constant
+//            @@@@@@@@@@@@ none
+          return scratchValue * 2
+      }()
+      static let stableValue = 42
+//               @@@@@@@@@@@ local-definition
+  }

@@ -26,3 +26,16 @@
 //     ^^^ variable.function, support.function - invalid
 //            ^^ variable.parameter.implicit-parameter-name - invalid
   }
+
+  func nestedLookup(_ key: String, _ value: Int) -> Int {
+      let rows = [[key: value], [key: value + 1]]
+//                 ^^^ meta.brackets - variable.parameter
+//                    ^ meta.brackets punctuation.separator.key-value
+//                            ^ meta.brackets punctuation.separator.continuation
+//                                             ^ meta.brackets punctuation.section.brackets.end
+      let keyLengths = [key[keyPath: \.count]]
+//                          ^^^^^^^ meta.brackets variable.parameter
+//                                          ^ meta.brackets punctuation.section.brackets.end
+      return rows[1][key, default: 0] + keyLengths[0]
+//    ^^^^^^ keyword.control.flow.return - meta.brackets
+  }

@@ -40,6 +40,11 @@ The interface fixture uses `.swiftinterface`.
 The original catalog maps individual fixtures to their pinned parser source files.
 [Original fixture provenance](https://github.com/Swift-Next/Swift-Next/blob/1e81dca157042ac12c1484befdbb55c035f3276a/tests/README.md#coverage)
 
+`call_contexts` distinguishes nested dictionary literals with expression keys
+from a labeled key-path subscript and checks where each bracket scope ends.
+`method_symbols` checks that Goto Symbol lists actual static properties while
+an initializer closure's local binding remains a variable in the highlighted source.
+
 Swift 6.4 coverage draws on [SE-0491](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0491-module-selectors.md),
 [SE-0493](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0493-defer-async.md),
 [SE-0503](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0503-suppressed-associated-types.md),
@@ -101,7 +106,7 @@ on the same grammar pair as the 480-assertion run. The intermediate 18-fixture
 run against `9834316` passed 568 of 581 assertions. The expanded 26-fixture run
 against the same grammar passed 609 of 657.
 
-The revised suite passed all 1134 assertions across 75 fixtures on Linux
+The fixture cleanup suite passed all 1134 assertions across 75 fixtures on Linux
 x86_64, using both syntax resources from `6c65c1f`. Native Regex Compatibility
 reported zero incompatible patterns in both resources.
 
@@ -111,3 +116,8 @@ multiline loop bindings, qualified actor types, member calls in variable
 initializers, qualified generic attributes, shorthand inout, versioned
 import conditions, nested regex classes, accessor names used as identifiers,
 compound access modifiers, and multiline extension targets.
+
+The nested dictionary and initializer closure witnesses add 11 assertions to
+two existing fixtures. Linux x86_64 reported three diagnostics on `39b790b`.
+The corresponding grammar changes passed all 1145 assertions across 75 fixtures
+and reported zero incompatible regex patterns in both syntax resources.
