@@ -20,6 +20,9 @@ variables:
   line_break: '(?:\r\n?|\n)' # Line Feed (x0A), Carriage Return (x0D)
   inline_space: (?:[\x09\x20]) # Space (x20), Horizontal Tab (x09)
   whitespaces: '\x00\x0B\x0C\x0A\x09\x20'
+  inline_comment_character: '(?:[^*/\r\n]|/(?!\*)|\*(?!/))'
+  inline_block_comment: '/\*(?:{{inline_comment_character}}|/\*{{inline_comment_character}}*\*/)*\*/'
+  inline_trivia: '(?:{{inline_space}}|{{inline_block_comment}})*'
 
   # [ Identifier ] #
   non_ascii_identifier_head: "\\x{00A8}\\x{00AA}\\x{00AD}\\x{00AF}\
@@ -116,28 +119,33 @@ variables:
   generic_clause_chars_call_site: '{{generic_clause_chars}}\?\!\(\)\[\]-'
   generic_call_atom: '(?:[{{identifier_character}}\s\.,:\(\)\[\]\?~@`]|&(?!&)|!(?!=)|-(?=>)|<(?![<=])|>(?!=))'
   generic_call_post: '(?:\s*(?:[!?.,(){=:\];>+\-*/%^&|~<]|&&|\|\||\?\?|->|\b(?:where|else|in|as|is)\b|$))'
+  generic_trivia_atom: '(?:{{generic_call_atom}}|{{inline_block_comment}})'
+  commented_generic_arguments: '{{generic_call_atom}}*{{inline_block_comment}}{{generic_trivia_atom}}*'
   signed_generic_integer: |-
     (?x:
       - {{inline_space}}*
       (?:0b[01][01_]*|0o[0-7][0-7_]*|0x[0-9a-fA-F][0-9a-fA-F_]*|[0-9][0-9_]*)
-      (?={{inline_space}}*[,>])
+      (?={{inline_trivia}}[,>])
     )
   # A signed value must begin an argument, including inside a nested clause.
   signed_generic_type_arguments: |-
     (?x:
-      (?:{{generic_call_atom}}*[<,])? {{inline_space}}* {{signed_generic_integer}}
-      (?:[<,]{{inline_space}}*{{signed_generic_integer}}|{{generic_call_atom}})*
+      (?:{{generic_trivia_atom}}*[<,])? {{inline_trivia}} {{signed_generic_integer}}
+      (?:[<,]{{inline_trivia}}{{signed_generic_integer}}|{{generic_trivia_atom}})*
     )
   # An adjacent '<-' can be a custom operator in expressions.
-  signed_generic_expression_separator: '(?:<{{inline_space}}+|,{{inline_space}}*)'
+  signed_generic_expression_delimiter: '(?:{{inline_space}}|{{inline_block_comment}}){{inline_trivia}}'
+  signed_generic_expression_separator: '(?:<{{signed_generic_expression_delimiter}}|,{{inline_trivia}})'
   signed_generic_expression_arguments: |-
     (?x:
-      (?:{{inline_space}}+|{{generic_call_atom}}*{{signed_generic_expression_separator}})
+      (?:{{signed_generic_expression_delimiter}}|{{generic_trivia_atom}}*{{signed_generic_expression_separator}})
       {{signed_generic_integer}}
-      (?:{{signed_generic_expression_separator}}{{signed_generic_integer}}|{{generic_call_atom}})*
+      (?:{{signed_generic_expression_separator}}{{signed_generic_integer}}|{{generic_trivia_atom}})*
     )
-  # Restrict new expression matches to specialization-disambiguating tokens.
-  signed_generic_expression_post: '(?:{{inline_space}}*(?:[(){}\[\],;]|[.&]{{operator_negative_lookahead}}|[!?](?![{{operator_character}}])|:(?!:)|$))'
+  # The parser uses these postfix tokens to disambiguate specializations.
+  generic_expression_post: '(?:{{inline_trivia}}(?:[(){}\[\],;]|[.&]{{operator_negative_lookahead}}|[!?](?![{{operator_character}}])|:(?!:)|$))'
+  commented_call: '(?={{inline_space}}*{{inline_block_comment}}{{inline_trivia}}\??\()'
+  for_binding_without_initializer: '(?!(?:(?!\bin\b)[^=;{}\r\n])*=(?!=))'
 
 #
 # Aside from contexts in Prototypes, a few contexts have a variant with '-pop' suffix:
@@ -887,25 +895,11 @@ contexts:
       push: [condition-clause, bare-regex-start]
 
     # switch-statement
-    - match: |-
-        (?x:
-          (?:{{identifier}}\s*(:)\s*)?
-          \b(switch)\b(?=(\s+[{{identifier_character}}.:]+|\s*\())
-        )
-      captures:
-        1: punctuation.separator.labeled-statement.swift
-        2: keyword.control.conditional.switch.swift
-      push:
-        - include: parameter-list
-        - include: punctuations
-        - match: \{
-          scope: punctuation.section.block.begin.swift
-          set: switch-body
-
     - match: (?:{{identifier}}\s*(:)\s*)?\b(switch)\b
       captures:
         1: punctuation.separator.labeled-statement.swift
         2: keyword.control.conditional.switch.swift
+      push: [switch-subject, bare-regex-start]
 
     - match: \b(case)\b(?:\s+(\.)({{identifier}})(:))?
       captures:
@@ -939,6 +933,16 @@ contexts:
         2: keyword.control.flow.do.swift
     - match: \bcatch\b
       scope: keyword.control.exception.catch.swift
+
+  switch-subject:
+    - match: '\{'
+      scope: punctuation.section.block.begin.swift
+      set: switch-body
+    - match: '(?=[;}])'
+      pop: 1
+    - include: next-declaration-pop
+    - include: statements-scope-any
+    - include: identifier-consumer
 
   switch-body:
     - meta_scope: meta.block.swift meta.switch.swift
@@ -1165,19 +1169,82 @@ contexts:
     - include: else-pop
 
   for-loop-header:
+    - include: for-loop-in-pop
+    - include: for-loop-explicit-binding
+    - include: next-declaration-pop
+    - match: \bcase\b
+      scope: keyword.control.conditional.case.swift
+      set: for-loop-case-pattern
+    - match: '\btry\b'
+      scope: keyword.control.exception.try.swift
+    - match: '\bawait\b'
+      scope: keyword.control.flow.await.swift
+    - match: '\bunsafe\b(?=\s+(?:\bcase\b|\(|(?!\bin\b){{identifier}}))'
+      scope: keyword.operator.unsafe.swift
+    - match: ':(?!:)'
+      scope: punctuation.separator.annotation.type-annotation.swift
+      set: for-loop-pattern-type
+    - include: for-loop-binding-pattern
+    - include: else-pop
+
+  for-loop-in-pop:
     - match: \bin\b
       scope: keyword.control.loop.in.swift
       pop: 1
-    - match: \bcase\b
-      scope: keyword.control.conditional.case.swift
-    - match: \b(let)\b(?!\s*:)
+
+  for-loop-binding-pattern:
+    - match: '\('
+      scope: punctuation.section.parens.begin.swift
+      push: for-loop-binding-tuple
+    - match: '\b_\b'
+      scope: variable.language.wildcard-expression.swift
+    - match: '{{non_reserved_identifier}}'
+      scope: variable.other.constant.swift
+
+  for-loop-binding-tuple:
+    - meta_scope: meta.parens.swift
+    - match: '\)'
+      scope: punctuation.section.parens.end.swift
+      pop: 1
+    - match: '(?=\bin\b)'
+      pop: 1
+    - include: for-loop-explicit-binding
+    - include: next-declaration-pop
+    - match: '({{identifier}})\s*(:)(?!:)'
+      captures:
+        1: variable.other.member.swift
+        2: punctuation.separator.annotation.swift
+    - match: ','
+      scope: punctuation.separator.continuation.swift
+    - include: for-loop-binding-pattern
+    - include: else-pop
+
+  for-loop-pattern-type:
+    - include: for-loop-in-pop
+    - match: '(?=[;{}])'
+      pop: 1
+    - include: next-declaration-pop
+    - include: type-elements
+    - include: identifier-consumer
+
+  for-loop-explicit-binding:
+    # A line-leading binding is still part of a loop pattern unless an
+    # initializer follows before the next 'in' or statement boundary.
+    - match: '(?:^[ \t]*)?\b(let)\b(?!\s*:){{for_binding_without_initializer}}'
       captures:
         1: keyword.declaration.let.swift
       push: pattern-let-body
-    - match: \b(var)\b(?!\s*:)
+    - match: '(?:^[ \t]*)?\b(var)\b(?!\s*:){{for_binding_without_initializer}}'
       captures:
         1: keyword.declaration.var.swift
       push: pattern-var-body
+
+  for-loop-case-pattern:
+    - include: for-loop-in-pop
+    - include: for-loop-explicit-binding
+    - match: ':(?!:)'
+      scope: punctuation.separator.annotation.type-annotation.swift
+      set: for-loop-pattern-type
     - match: '(\.)({{identifier}})'
       captures:
         1: punctuation.accessor.dot.swift
@@ -2459,6 +2526,7 @@ contexts:
   ### [ Attributes ] ####################################################################
 
   attribute-builtins:
+    - include: attribute-qualified
     - match: (@)\b({{attribute_with_arguments}})\b(?=\s*\()
       captures:
         1: meta.annotation.swift punctuation.definition.annotation.swift
@@ -2588,23 +2656,53 @@ contexts:
         1: meta.annotation.swift punctuation.definition.annotation.swift
         2: meta.annotation.identifier.swift support.function.annotation.underscored.swift
 
+  attribute-qualified:
+    - match: '(@){{inline_space}}*(?:({{identifier}})(?={{inline_space}}*::)|({{identifier}})(?=\.))'
+      captures:
+        1: meta.annotation.swift punctuation.definition.annotation.swift
+        2: meta.annotation.identifier.swift support.module.swift
+        3: meta.annotation.identifier.swift support.other.swift
+      push: attribute-qualified-name
+
+  attribute-qualified-name:
+    - match: '\.'
+      scope: punctuation.accessor.dot.swift
+    - match: '::'
+      scope: punctuation.accessor.module.swift
+    - match: '{{identifier}}(?=\.)'
+      scope: meta.annotation.identifier.swift support.other.swift
+    # Swift 6 requires the argument opener to touch the attribute name. With
+    # intervening trivia a tuple may instead begin the attributed type.
+    - match: '({{non_reserved_identifier}})(\()'
+      captures:
+        1: meta.annotation.identifier.swift variable.function.annotation.swift
+        2: punctuation.section.parens.begin.swift
+      set: custom-attribute-arguments-body
+    - match: '{{non_reserved_identifier}}'
+      scope: meta.annotation.identifier.swift variable.function.annotation.swift
+      pop: 1
+    - match: '(?=\S|$)'
+      pop: 1
+
   attribute-custom:
     - match: (@)\s*({{identifier}})\s*(\()
       captures:
         1: meta.annotation.swift punctuation.definition.annotation.swift
         2: meta.annotation.identifier.swift variable.function.annotation.swift
         3: punctuation.section.parens.begin.swift
-      push:
-        - meta_content_scope: meta.annotation.parameters.swift
-        - match: \)
-          scope: punctuation.section.parens.end.swift
-          pop: 1
-        - include: parameter-list-body
-        - include: else-pop
+      push: custom-attribute-arguments-body
     - match: (@)\s*({{identifier}})
       captures:
         1: meta.annotation.swift punctuation.definition.annotation.swift
         2: meta.annotation.identifier.swift variable.function.annotation.swift
+
+  custom-attribute-arguments-body:
+    - meta_content_scope: meta.annotation.parameters.swift
+    - match: '\)'
+      scope: punctuation.section.parens.end.swift
+      pop: 1
+    - include: parameter-list-body
+    - include: else-pop
 
   ### [ Generic Parameters and Arguments ] ##############################################
 
@@ -2616,7 +2714,7 @@ contexts:
             <
             (?:
               {{generic_call_atom}}+ >(?!=) {{generic_call_post}}
-            | {{signed_generic_expression_arguments}} > {{signed_generic_expression_post}}
+            | (?:{{commented_generic_arguments}}|{{signed_generic_expression_arguments}}) > {{generic_expression_post}}
             )
           )
         | (?=
@@ -2642,7 +2740,7 @@ contexts:
           (?=
             {{non_reserved_identifier}}
             <
-            (?:{{generic_call_atom}}+|{{signed_generic_type_arguments}})
+            (?:{{generic_trivia_atom}}+|{{signed_generic_type_arguments}})
             >(?!=)
             {{generic_call_post}}
           )
@@ -3087,6 +3185,19 @@ contexts:
   ### [ Supports ] ######################################################################
 
   qualified-standard-library-function:
+    # readLine is a global Swift function, so an ordinary member with this name
+    # should use the normal call scope. Preserve explicit legacy Swift.readLine.
+    - match: '\b(Swift)(\.)(readLine)(?={{inline_trivia}}\??\()'
+      captures:
+        1: support.module.system.swift
+        2: punctuation.accessor.dot.swift
+        3: support.function.standard-library.swift
+      push: call-arguments-after-trivia
+    - match: '(\.)(readLine)(?={{inline_trivia}}\??\()'
+      captures:
+        1: punctuation.accessor.dot.swift
+        2: variable.function.swift
+      push: call-arguments-after-trivia
     # A selector after a dot qualifies a member, such as Int.Swift::max.
     - match: '(\.)(Swift)(?={{inline_space}}*(?:::|/\*))'
       captures:
@@ -3101,7 +3212,7 @@ contexts:
             - match: |-
                 (?x:
                   (?:abs|assert|assertionFailure|debugPrint|dump|fatalError|max|min|numericCast
-                    |precondition|preconditionFailure|print|repeatElement|stride|swap|zip)
+                    |precondition|preconditionFailure|print|readLine|repeatElement|stride|swap|zip)
                   (?![{{identifier_character}}]|`)
                 )
               scope: support.function.standard-library.swift
@@ -3113,10 +3224,22 @@ contexts:
 
   function-call:
     # function-call-expression
+    - match: '{{identifier}}{{commented_call}}'
+      scope: variable.function.swift
+      push: call-arguments-after-trivia
     - match: ({{identifier}})\s*?(?=\??\()
       captures:
         1: variable.function.swift
       push: parameter-list-pop
+
+  call-arguments-after-trivia:
+    - match: '\?(?=\()'
+      scope: keyword.operator.optional.swift
+    - match: '\('
+      scope: punctuation.section.parens.begin.swift
+      set: [parameter-list-content, bare-regex-start]
+    - match: '(?=\S|$)'
+      pop: 1
 
   trailing-closure-call:
     # Keep this out of condition and type contexts, where a brace can end the expression.
@@ -3192,6 +3315,9 @@ contexts:
       scope: support.other.swift
 
   escaped-identifier:
+    - match: '{{raw_identifier}}{{commented_call}}'
+      scope: variable.function.swift
+      push: call-arguments-after-trivia
     - match: '({{raw_identifier}})(?=\s*\??\()'
       captures:
         1: variable.function.swift
@@ -3204,6 +3330,11 @@ contexts:
       captures:
         1: punctuation.accessor.dot.swift
         2: variable.function.init.swift
+    - match: '(\.)(\b{{keyword_member_name}}\b){{commented_call}}'
+      captures:
+        1: punctuation.accessor.dot.swift
+        2: variable.function.swift
+      push: call-arguments-after-trivia
     - match: '(\.)(\b{{keyword_member_name}}\b)(?=\s*\??\()'
       captures:
         1: punctuation.accessor.dot.swift
