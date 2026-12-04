@@ -1721,15 +1721,8 @@ contexts:
   modifier-for-parameter:
     - include: modern-modifiers
     - include: modern-operators
-    # in-out-expression
-    - match: |-
-        (?x:
-          \b(inout)\b
-        | (&)(?={{identifier}})
-        )
-      captures:
-        1: storage.modifier.inout.swift # Valid only inside parens as an argument type
-        2: keyword.operator.inout.swift # Valid only inside parens at call-site
+    - match: '\binout\b'
+      scope: storage.modifier.inout.swift
 
     # actor-isolation
     - match: \b(isolated)\b(?=\s|$)
@@ -1743,7 +1736,15 @@ contexts:
       scope: punctuation.section.parens.begin.swift
       push:
         - parameter-list-content
-        - bare-regex-start
+        - call-argument-start
+
+  call-argument-start:
+    # An inout sigil starts an argument. Infix '&' belongs to expressions.
+    - match: '&(?={{identifier}}|\$(?:[0-9]+|{{identifier}})|\()'
+      scope: keyword.operator.inout.swift
+      pop: 1
+    - match: '(?=\S)'
+      set: bare-regex-start
 
   parameter-list-content:
     - meta_scope: meta.function.parameters.swift
@@ -1823,11 +1824,14 @@ contexts:
         8: punctuation.separator.annotation.type-annotation.swift
         9: variable.parameter.external-parameter-name.swift variable.language.wildcard.swift
         10: punctuation.separator.annotation.type-annotation.swift
-      push: bare-regex-start
+      push: call-argument-start
     # fallback
     - match: ':(?!:)'
       scope: punctuation.separator.annotation.type-annotation.swift
-      push: bare-regex-start
+      push: call-argument-start
+    - match: ','
+      scope: punctuation.separator.continuation.swift
+      push: call-argument-start
     # variadic parameter
     - match: (\.{3})(?=\s*[\r\n,)])
       captures:
@@ -1937,6 +1941,7 @@ contexts:
     - match: \]
       scope: punctuation.section.brackets.end.swift
       pop: 1
+    - include: next-declaration-pop
     - match: (\[)([a-z][{{identifier_character}}]+?)(:(?!:)) # value[keyPath: ...]
       captures:
         1: punctuation.section.brackets.begin.swift
@@ -3158,10 +3163,30 @@ contexts:
           pop: 1
         - match: \(
           scope: punctuation.section.parens.begin.swift
+        - match: '\.'
+          scope: punctuation.accessor.dot.swift
+        - match: ','
+          scope: punctuation.separator.continuation.swift
+          set: compiler-can-import-version
         - match: '{{identifier}}'
           scope: support.module.swift
         - match: '{{whitespaces}}'
         - include: else-pop
+
+  compiler-can-import-version:
+    - match: '\)'
+      scope: punctuation.section.parens.end.swift
+      pop: 1
+    - match: '\b(_(?:version|underlyingVersion))\s*(:)(?!:)'
+      captures:
+        1: variable.parameter.swift
+        2: punctuation.separator.key-value.swift
+    - match: '\b[0-9]+\b'
+      scope: constant.numeric.value.swift
+    - match: '\.'
+      scope: punctuation.separator.decimal.swift
+    - match: '(?=\S|$)'
+      pop: 1
 
   # swift/lib/Basic/LangOptions.cpp
   compiler-compilation-condition-value:
@@ -3312,7 +3337,7 @@ contexts:
       scope: keyword.operator.optional.swift
     - match: '\('
       scope: punctuation.section.parens.begin.swift
-      set: [parameter-list-content, bare-regex-start]
+      set: [parameter-list-content, call-argument-start]
     - match: '(?=\S|$)'
       pop: 1
 
@@ -3586,25 +3611,54 @@ contexts:
       pop: 1
     - match: '$'
       pop: 1
+    # A bare literal cannot continue past the line, even from a nested set.
+    - match: '\['
+      scope: punctuation.definition.character-class.begin.swift
+      push: regex-character-class
+      with_prototype:
+        - match: '$'
+          pop: 1
     - include: regex-content
 
   regex-content:
     - meta_include_prototype: false
+    - include: regex-quoted-start
     - match: '\\.'
       scope: constant.character.escape.regexp.swift
-    - match: '\['
-      scope: punctuation.definition.character-class.begin.swift
-      push:
-        - meta_include_prototype: false
-        - meta_scope: constant.other.character-class.regexp.swift
-        - match: '\]'
-          scope: punctuation.definition.character-class.end.swift
-          pop: 1
-        - match: '\\.'
-          scope: constant.character.escape.regexp.swift
+    - include: regex-character-class-start
     - match: '[*+?]|\{[0-9]+(?:,[0-9]*)?\}'
       scope: keyword.operator.quantifier.regexp.swift
     - match: '[|^$]'
       scope: keyword.operator.regexp.swift
     - match: '[()]'
       scope: punctuation.section.group.regexp.swift
+
+  regex-character-class-start:
+    - match: '\['
+      scope: punctuation.definition.character-class.begin.swift
+      push: regex-character-class
+
+  regex-character-class:
+    - meta_include_prototype: false
+    - meta_scope: constant.other.character-class.regexp.swift
+    - match: '\]'
+      scope: punctuation.definition.character-class.end.swift
+      pop: 1
+    - include: regex-quoted-start
+    - match: '\\.'
+      scope: constant.character.escape.regexp.swift
+    - include: regex-character-class-start
+
+  regex-quoted-start:
+    - match: '\\Q'
+      scope: constant.character.escape.regexp.swift
+      push: regex-quoted-content
+
+  regex-quoted-content:
+    - meta_include_prototype: false
+    - meta_scope: string.quoted.other.regexp.swift
+    - match: '\\E'
+      scope: constant.character.escape.regexp.swift
+      pop: 1
+    - match: '$'
+      pop: 1
