@@ -6,7 +6,7 @@
 // ^^^^^^^ variable.function.macro - entity.name - invalid
 //          ^^^^^^^ string.quoted.double - entity.name - invalid
       Text("Counter")
-//          ^^^^^^^ string.quoted.double - entity.name - invalid
+//          ^^^^^^^ meta.block string.quoted.double - invalid
   }
   struct OutsidePreview {}
-//       ^^^^^^^^^^^^^^ entity.name.struct - string - invalid
+//       ^^^^^^^^^^^^^^ entity.name.struct - meta.block - string - invalid

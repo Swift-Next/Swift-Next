@@ -14,3 +14,18 @@
 //                           ^ punctuation.definition.string.end - constant.other.character-class - invalid
   let afterSet = 12 / 3
 //                  ^ keyword.operator.arithmetic - string.regexp - invalid
+
+  let quotedBracket = /[\Q[\E]/
+//                        ^ string.regexp constant.other.character-class string.quoted.other - punctuation.definition.character-class.begin
+//                           ^ punctuation.definition.character-class.end - string.quoted.other
+//                            ^ punctuation.definition.string.end - constant.other.character-class
+  let multilineSet = #/
+      [[ab]
+//     ^ punctuation.definition.character-class.begin
+          \Q[\Ec]d
+//          ^ string.regexp constant.other.character-class string.quoted.other - punctuation.definition.character-class.begin
+//             ^ constant.other.character-class - string.quoted.other
+//              ^ punctuation.definition.character-class.end
+//               ^ string.regexp - constant.other.character-class
+  /#
+//^ punctuation.definition.string.end - constant.other.character-class

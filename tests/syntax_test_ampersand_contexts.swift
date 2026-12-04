@@ -13,3 +13,7 @@
 //                  ^ keyword.operator.bitwise - keyword.operator.inout - invalid
 //                          ^ keyword.operator.bitwise - keyword.operator.inout - invalid
   }
+
+  let bump: (inout Int) -> Void = { raise(&$0) }
+//                                        ^ keyword.operator.inout - keyword.operator.bitwise - invalid
+//                                         ^^ variable.parameter.implicit-parameter-name - invalid

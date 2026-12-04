@@ -16,3 +16,16 @@
 //             ^^ keyword.control.loop.in - invalid
       return sum
   }
+
+  func sumIncremented(_ values: [Int]) -> Int {
+      var result = 0
+      for
+//    ^^^ keyword.control.loop.for
+          var item in values {
+//        ^^^ keyword.declaration.var - invalid
+//            ^^^^ variable.other - variable.other.constant - variable.parameter - invalid
+//                 ^^ keyword.control.loop.in - invalid
+              item += 1; result += item
+      }
+      return result
+  }

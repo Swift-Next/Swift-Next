@@ -17,3 +17,20 @@
       var afterCount: Int { count }
 //        ^^^^^^^^^^ variable.other - meta.annotation.parameters - meta.generic - invalid
   }
+
+  struct Outer<Value> {
+      @propertyWrapper struct Wrapper {
+          var wrappedValue: Int
+          init(wrappedValue: Int, cap: Int) { self.wrappedValue = min(wrappedValue, cap) }
+      }
+  }
+  struct QualifiedPolicy {
+      @Outer<Int>.Wrapper(cap: 1) var value = 0
+//     ^^^^^ meta.annotation.identifier - variable.function.annotation - invalid
+//           ^^^ meta.generic support.type.struct.standard-library
+//              ^ punctuation.definition.generic.end
+//               ^ punctuation.accessor.dot - meta.generic
+//                ^^^^^^^ meta.annotation.identifier variable.function.annotation - invalid
+//                        ^^^ meta.annotation.parameters variable.parameter - invalid
+//                                ^^^ keyword.declaration.var - meta.generic - meta.annotation.parameters - invalid
+  }

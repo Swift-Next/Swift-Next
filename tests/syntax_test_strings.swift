@@ -25,6 +25,9 @@
 //                                                          ^^^^^^^^^ meta.string.raw.swift string.quoted.double.swift
 //                                                                   ^ meta.string.raw.swift punctuation.definition.string.end.swift
 //                                                                    ^^ meta.string.raw.swift punctuation.definition.annotation.end.swift
+  let rawScalar = #####"text \####u{1F600} \#####u{1F600}"#####
+//                           ^^^^^^^^^^^^^ meta.string.raw string.quoted.double - constant.character.escape.unicode
+//                                         ^^^^^^^^^^^^^^ meta.string.raw constant.character.escape.unicode.swift
   let afterRaw = 3
 //    ^^^^^^^^ variable.other.constant.swift - string
 

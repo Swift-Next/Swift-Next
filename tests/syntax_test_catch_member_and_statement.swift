@@ -16,3 +16,22 @@
 //                             ^^^^^ keyword.control.exception.catch - variable.function - invalid
 //                                     ^^^^^^ keyword.control.flow.return - invalid
   }
+
+  struct Pipeline {
+      func `catch`(_ handler: () -> Int) -> Int { handler() }
+  }
+  func mutableResult() -> Int {
+      var result = Pipeline().catch { 3 }
+//                            ^^^^^ variable.function - keyword.control.exception - invalid
+      result += 1
+      return result
+  }
+
+  struct PipelineState { let `catch` = 2 }
+  struct ObservedPipeline {
+      var watched = PipelineState().catch {
+//                                  ^^^^^ variable.other.member - variable.function - keyword.control.exception - invalid
+          didSet { _ = watched }
+//        ^^^^^^ keyword.declaration.didSet - variable.function - invalid
+      }
+  }

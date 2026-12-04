@@ -8,12 +8,16 @@
 //                     ^^^ - keyword.declaration.set - variable.function - entity.name - invalid
       return pair.0 + pair.1
   }
+
+  func echo(get: Int) -> Int { get }
+//                             ^^^ - keyword.declaration.get - entity.name - invalid
+
   struct Sample {
+      private var backingValue = 0
       var value: Int {
-          get { 1 }
-//        ^^^ keyword.declaration.get - variable.function - invalid
-          set { _ = newValue }
+          get { backingValue }
+          set(next) { backingValue = next }
 //        ^^^ keyword.declaration.set - variable.function - invalid
-//                  ^^^^^^^^ - entity.name - keyword.declaration - invalid
+//                                   ^^^^ - entity.name - keyword.declaration - invalid
       }
   }
