@@ -89,6 +89,8 @@ variables:
   identifier: '(?:{{raw_identifier}}|(?:(?:\b[A-Za-z_])|[{{non_ascii_identifier_head}}])[{{identifier_character}}]*(?![{{identifier_character}}]))'
   non_reserved_identifier: (?:(?!{{reserved_word}}){{identifier}})
   identifier_lookahead: (?=\s+?{{identifier}})
+  code_block_start: '(?:(?:{{identifier}})\s*(:)\s*)?(\{)'
+  labeled_subscript_start: '(\[){{inline_space}}*({{identifier}}){{inline_space}}*(:(?!:))'
   keyword_member_name: |-
     (?x:
         actor | associatedtype | async | case | catch | class | convenience | default
@@ -272,6 +274,7 @@ contexts:
     - include: escaped-identifier
     - include: underscored-keyword
     - include: identifier-support
+    - include: subscript-with-label
     - include: function-call
     - match: '[{{non_ascii_identifier_head}}][{{identifier_character}}]*'
     # Consume all the remaining identifiers
@@ -813,6 +816,9 @@ contexts:
 
   variable-builtins:
     # self-expression, superclass-expression
+    - match: '\b(?:self|super)\b(?={{inline_trivia}}{{labeled_subscript_start}})'
+      scope: variable.language.swift
+      push: subscript-label
     - match: \b(self|super)\b
       scope: variable.language.swift
 
@@ -1767,6 +1773,9 @@ contexts:
 
   parameter-list-content:
     - meta_scope: meta.function.parameters.swift
+    - match: '\)(?={{inline_trivia}}{{labeled_subscript_start}})'
+      scope: punctuation.section.parens.end.swift
+      set: subscript-label
     - match: \)
       scope: punctuation.section.parens.end.swift
       pop: 1
@@ -1904,13 +1913,24 @@ contexts:
 
   # code-block that can not be declared within the access label.
   inner-code-block:
-    - match: (?:(?:{{identifier}})\s*(:)\s*)?(\{)
+    - match: '{{code_block_start}}'
       captures:
         1: punctuation.separator.trailing-closure.swift
         2: punctuation.section.block.begin.swift
       push:
         - inner-code-block-content
         - bare-regex-start
+
+  closure-expression:
+    - match: '{{code_block_start}}'
+      captures:
+        1: punctuation.separator.trailing-closure.swift
+        2: punctuation.section.block.begin.swift
+      push: [closure-expression-content, bare-regex-start]
+
+  closure-expression-content:
+    - meta_scope: meta.block.swift meta.function.closure.swift
+    - include: inner-code-block-content
 
   inner-code-block-content:
     - meta_scope: meta.block.swift
@@ -1951,27 +1971,50 @@ contexts:
         2: punctuation.section.brackets.end.swift
     - match: \[
       scope: punctuation.section.brackets.begin.swift
-      push:
-        - square-brackets-content
-        - bare-regex-start
+      push: [square-brackets-content, bracket-expression-start]
+
+  bracket-expression-start:
+    - include: next-declaration-pop
+    - match: '\{'
+      scope: punctuation.section.block.begin.swift
+      set: [closure-expression-content, bare-regex-start]
+    - match: '(?=\S)'
+      set: bare-regex-start
 
   square-brackets-content:
     - meta_scope: meta.brackets.swift
+    - match: '\](?={{inline_trivia}}{{labeled_subscript_start}})'
+      scope: punctuation.section.brackets.end.swift
+      set: subscript-label
     - match: \]
       scope: punctuation.section.brackets.end.swift
       pop: 1
     - include: next-declaration-pop
-    - match: (\[)([a-z][{{identifier_character}}]+?)(:(?!:)) # value[keyPath: ...]
+    - match: ':(?!:)'
+      scope: punctuation.separator.key-value.swift
+      push: bracket-expression-start
+    - match: ','
+      scope: punctuation.separator.continuation.swift
+      push: bracket-expression-start
+    - include: modifier-reference-counting # for capture-list
+    - include: statements-scope-any
+    - include: file-scope-word-pop
+
+  subscript-with-label:
+    # A bracket following a receiver can start a labeled subscript argument.
+    # A nested bracket by itself starts an expression, such as [[key: value]].
+    - match: '{{non_reserved_identifier}}(?={{inline_trivia}}{{labeled_subscript_start}})'
+      push: subscript-label
+
+  subscript-label:
+    - match: '{{labeled_subscript_start}}'
       captures:
         1: punctuation.section.brackets.begin.swift
         2: variable.parameter.swift
         3: punctuation.separator.key-value.swift
-    - match: ':(?!:)'
-      scope: punctuation.separator.key-value.swift
-      push: bare-regex-start
-    - include: modifier-reference-counting # for capture-list
-    - include: statements-scope-any
-    - include: file-scope-word-pop
+      set: [square-brackets-content, bracket-expression-start]
+    - match: '(?=\S|$)'
+      pop: 1
 
   square-brackets-pop:
     - include: square-brackets
@@ -2133,6 +2176,7 @@ contexts:
       pop: 1
     - include: escaped-identifier
     - include: member-trailing-closure-call
+    - include: closure-expression
     - include: statements-scope-any
     - include: trailing-closure-call
     - include: identifier-consumer
@@ -2259,7 +2303,7 @@ contexts:
     # A closure immediately after '=' is itself the initializer.
     - match: '\{'
       scope: punctuation.section.block.begin.swift
-      set: [inner-code-block-content, bare-regex-start]
+      set: [closure-expression-content, bare-regex-start]
     - match: '(?=\S)'
       set: bare-regex-start
 
@@ -3496,7 +3540,7 @@ contexts:
     - include: attribute-builtins
     - include: attribute-custom
     - match: '(?=\S)'
-      set: [inner-code-block-content, bare-regex-start]
+      set: [closure-expression-content, bare-regex-start]
 
   variable-observer-value:
     - match: '(?:(\.)(\b{{keyword_member_name}}\b)|{{non_reserved_identifier}})'
@@ -3553,6 +3597,8 @@ contexts:
       captures:
         1: variable.function.swift
       push: parameter-list-pop
+    - match: '{{raw_identifier}}(?={{inline_trivia}}{{labeled_subscript_start}})'
+      push: subscript-label
     - match: '{{raw_identifier}}'
 
   member-keyword:
